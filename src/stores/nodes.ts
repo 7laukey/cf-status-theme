@@ -1,4 +1,4 @@
-import type { Client, NodeStatus, NodeStatusPing } from '@/utils/rpc'
+import type { Client, InstaboxInfo, NodeStatus, NodeStatusPing } from '@/utils/rpc'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { parseNodeGroups } from '@/utils/groupHelper'
@@ -51,6 +51,8 @@ export interface NodeData {
   traffic_limit_type: TrafficLimitType
   created_at: string
   updated_at: string
+  /** InstaBox 沙箱快照（仅配置了 InstaBox 的节点才有） */
+  instabox?: InstaboxInfo
   // Status 信息
   online: boolean
   time: string
@@ -205,6 +207,7 @@ const useNodesStore = defineStore('nodes', () => {
       traffic_limit_type: client.traffic_limit_type as TrafficLimitType,
       created_at: client.created_at,
       updated_at: client.updated_at,
+      instabox: client.instabox,
       // Status 默认值
       online: false,
       time: '',
@@ -536,6 +539,26 @@ const useNodesStore = defineStore('nodes', () => {
   }
 
   /**
+   * 更新节点的 InstaBox 快照（由 /api/instabox 轮询驱动）
+   */
+  function updateInstaboxInfo(updates: Record<string, InstaboxInfo | undefined>): void {
+    const entries = Object.entries(updates)
+    if (!entries.length)
+      return
+
+    let hasChanges = false
+    const nextNodes = nodes.value.map((node: NodeData) => {
+      const info = updates[node.uuid]
+      if (!info)
+        return node
+      hasChanges = true
+      return { ...node, instabox: info }
+    })
+    if (hasChanges)
+      nodes.value = nextNodes
+  }
+
+  /**
    * 更新 WebSocket 连接状态
    */
   function updateWsState(state: WsConnectionState, attempts?: number): void {
@@ -573,6 +596,7 @@ const useNodesStore = defineStore('nodes', () => {
     recordPingSample,
     configurePingHistory,
     updateNodeClients,
+    updateInstaboxInfo,
     sortNodesByWeight,
     updateWsState,
     clearNodes,

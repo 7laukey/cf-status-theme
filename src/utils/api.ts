@@ -1,5 +1,5 @@
 import type { CurrencyCode } from '@/utils/financeHelper'
-import type { Client, NodeStatus, NodeStatusPing, PingRecord, PingWindowPoint, StatusRecord } from '@/utils/rpc'
+import type { Client, InstaboxInfo, NodeStatus, NodeStatusPing, PingRecord, PingWindowPoint, StatusRecord } from '@/utils/rpc'
 import { isSupportedCurrency, normalizedCurrencyMap } from '@/utils/financeHelper'
 import { requestTurnstileToken } from '@/utils/turnstile'
 
@@ -203,6 +203,8 @@ export interface CfServer {
   last_updated?: number | string
   timestamp?: number | string
   is_online?: boolean
+  /** InstaBox 沙箱快照（仅配置了 InstaBox 的节点才有） */
+  instabox?: InstaboxInfo
 }
 
 export interface LatestReportSample {
@@ -1077,6 +1079,12 @@ function buildPingWindow(server: CfServer): PingWindowPoint[] | undefined {
   return points.length ? points : undefined
 }
 
+function adaptInstaboxInfo(value: unknown): InstaboxInfo | undefined {
+  if (!isRecord(value))
+    return undefined
+  return value as unknown as InstaboxInfo
+}
+
 export function adaptServer(server: CfServer, apiIndex: number): AdaptedServer {
   const wire = server as unknown as Record<string, unknown>
   const uuid = getDisplayUuid(apiIndex, server.id)
@@ -1139,6 +1147,7 @@ export function adaptServer(server: CfServer, apiIndex: number): AdaptedServer {
       traffic_limit_type: trafficLimitType(server.traffic_calc_type),
       created_at: '',
       updated_at: updatedAt ? new Date(updatedAt).toISOString() : '',
+      instabox: adaptInstaboxInfo(server.instabox),
     },
     status: {
       client: uuid,
@@ -1200,6 +1209,18 @@ export async function fetchAllServers(): Promise<{
     latestReportUpdates,
     sysConfig: responses.find(response => response.sysConfig)?.sysConfig,
   }
+}
+
+export interface InstaboxResponse {
+  nodes: Record<string, InstaboxInfo>
+}
+
+/** 轮询 /api/instabox：按源站返回各节点的 InstaBox 快照（失败时该源站返回空表，不影响其他源站） */
+export async function fetchInstaboxInfo(): Promise<Array<{ apiIndex: number, nodes: Record<string, InstaboxInfo> }>> {
+  const responses = await Promise.all(getApiBases().map((_, index) =>
+    request<InstaboxResponse>('/api/instabox', index).catch(() => ({ nodes: {} } as InstaboxResponse))
+  ))
+  return responses.map((response, apiIndex) => ({ apiIndex, nodes: response?.nodes ?? {} }))
 }
 
 function rowToStatusRecord(uuid: string, row: HistoryRow): StatusRecord {

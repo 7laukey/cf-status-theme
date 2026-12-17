@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { NodeData } from '@/stores/nodes'
 import { Icon } from '@iconify/vue'
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Badge } from '@/components/ui/badge'
 import { CardX } from '@/components/ui/card-x'
 import { DataTooltip } from '@/components/ui/data-tooltip'
@@ -57,6 +57,87 @@ const {
   lossPanelTooltip,
 } = useNodePingDisplay(props.node.uuid)
 const topPingNetworks = computed(() => buildTopPingNetworks(props.node.ping))
+
+interface InstaboxRow {
+  label: string
+  value: string
+  tip?: string
+}
+
+const instabox = computed(() => props.node.instabox)
+const nowMs = ref(Date.now())
+let clockTimer: ReturnType<typeof setInterval> | null = null
+
+onMounted(() => {
+  clockTimer = setInterval(() => {
+    nowMs.value = Date.now()
+  }, 30_000)
+})
+
+onBeforeUnmount(() => {
+  if (clockTimer)
+    clearInterval(clockTimer)
+})
+
+function formatClockTime(ms: number): string {
+  const date = new Date(ms)
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+}
+
+function formatRemaining(ms: number): string {
+  const totalMinutes = Math.max(0, Math.round(ms / 60_000))
+  const hours = Math.floor(totalMinutes / 60)
+  const minutes = totalMinutes % 60
+  return hours > 0 ? `${hours}h ${String(minutes).padStart(2, '0')}m` : `${minutes}m`
+}
+
+const instaboxRows = computed<InstaboxRow[]>(() => {
+  const info = instabox.value
+  if (!info)
+    return []
+
+  const now = nowMs.value
+  const rows: InstaboxRow[] = []
+  const cooldownUntil = info.cooldownUntil ? Date.parse(info.cooldownUntil) : Number.NaN
+  const nextRest = info.nextRestAt ? Date.parse(info.nextRestAt) : Number.NaN
+  const wakeDelay = (info.wakeDelayMinutes ?? 5) * 60_000
+  const inCooldown = Boolean(info.inCooldown) || (Number.isFinite(cooldownUntil) && cooldownUntil > now)
+
+  if (inCooldown) {
+    rows.push({ label: '下次休息', value: '冷却中' })
+    if (Number.isFinite(cooldownUntil)) {
+      rows.push({
+        label: '预计恢复',
+        value: `${formatClockTime(cooldownUntil)}–${formatClockTime(cooldownUntil + wakeDelay)}`,
+        tip: `冷却剩 ${formatRemaining(cooldownUntil - now)}，结束后保活将在 ${info.wakeDelayMinutes ?? 5} 分钟内唤醒`,
+      })
+    }
+    return rows
+  }
+
+  if (info.state === 'running' && Number.isFinite(nextRest)) {
+    rows.push({
+      label: '下次休息',
+      value: `${formatClockTime(nextRest)}（${formatRemaining(nextRest - now)} 后）`,
+      tip: `本轮 ${info.runStartedAt ? formatClockTime(Date.parse(info.runStartedAt)) : '?'} 开始，上限 ${info.maxRunMinutes ?? '?'} 分钟（在用可延至 480）`,
+    })
+    const minMinutes = info.cooldownMinMinutes ?? 5
+    const maxMinutes = info.cooldownMaxMinutes ?? 20
+    rows.push({
+      label: '预计恢复',
+      value: `${formatClockTime(nextRest + minMinutes * 60_000)}–${formatClockTime(nextRest + maxMinutes * 60_000 + wakeDelay)}`,
+      tip: `第 ${info.cooldownStep ?? 1} 档冷却 ${minMinutes}–${maxMinutes} 分钟 + 唤醒 ≤ ${info.wakeDelayMinutes ?? 5} 分钟`,
+    })
+    return rows
+  }
+
+  rows.push({
+    label: '下次休息',
+    value: info.state === 'suspended' ? '已暂停' : (info.state || '—'),
+  })
+  rows.push({ label: '预计恢复', value: '保活将自动唤醒' })
+  return rows
+})
 
 function openPingDialog() {
   emit('pingClick', props.node)
@@ -218,6 +299,18 @@ function openPingDialog() {
                 {{ props.node.uptime > 0 ? formatUptime(props.node.uptime) : '' }}
               </span>
             </div>
+            <template v-if="instaboxRows.length">
+              <div v-for="row in instaboxRows" :key="row.label" class="flex items-center justify-between">
+                <span class="truncate">
+                  {{ row.label }}
+                </span>
+                <div class="border-t-2 border-dotted border-gray-500/10 mx-2 flex-1" />
+                <DataTooltip v-if="row.tip" placement="left" :content="row.tip" content-class="whitespace-nowrap right-0 mr-0">
+                  <span class="truncate">{{ row.value }}</span>
+                </DataTooltip>
+                <span v-else class="truncate">{{ row.value }}</span>
+              </div>
+            </template>
             <div class="flex items-center justify-between">
               <span class="truncate">
                 费用

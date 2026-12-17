@@ -1,5 +1,23 @@
 import { fetchAllServers, fetchHistory, fetchPingHistory, getRegisteredDisplayUuids } from '@/utils/api'
 
+/** InstaBox 免费沙箱的「下次休息 / 预计恢复」快照（后端 /api/servers 与 /api/instabox 下发） */
+export interface InstaboxInfo {
+  state: string
+  inCooldown?: boolean
+  runStartedAt?: string | null
+  maxRunMinutes?: number | null
+  cooldownUntil?: string | null
+  autoSuspendAfterSeconds?: number | null
+  nextRestAt?: string | null
+  cooldownStep?: number
+  cooldownMinMinutes?: number
+  cooldownMaxMinutes?: number
+  wakeDelayMinutes?: number
+  lastCooldownMinutes?: number | null
+  lastCooldownStep?: number | null
+  fetchedAt?: string
+}
+
 export interface Client {
   uuid: string
   source_id?: string
@@ -38,6 +56,8 @@ export interface Client {
   traffic_limit_type: string
   created_at: string
   updated_at: string
+  /** InstaBox 沙箱快照（仅配置了 InstaBox 的节点才有） */
+  instabox?: InstaboxInfo
 }
 
 export interface NodeStatusPing {

@@ -6,6 +6,7 @@ import {
   buildAdminUrl,
   cfRequest,
   fetchAllServers,
+  fetchInstaboxInfo,
   fetchSiteConfigs,
   getDisplayUuid,
   getRegisteredServerIds,
@@ -50,6 +51,8 @@ function sampleHasField(data: Record<string, unknown>, ...keys: string[]): boole
 }
 
 const LIVE_UPDATE_INTERVAL_MS = 1000
+/** InstaBox 快照（下次休息 / 预计恢复）轮询间隔；后端 cron 每分钟刷新一次 */
+const INSTABOX_REFRESH_INTERVAL_MS = 60_000
 
 class InitManager {
   private appStore = useAppStore()
@@ -62,6 +65,7 @@ class InitManager {
   private detailReconnectAttempts = new Map<string, number>()
   private detailManualClose = new Set<string>()
   private liveUpdateTimer: ReturnType<typeof setInterval> | null = null
+  private instaboxTimer: ReturnType<typeof setInterval> | null = null
   private liveSampleQueues = new Map<string, LiveSample[]>()
   private livePlaybackTimes = new Map<string, number>()
   private pendingStatuses = new Map<string, NodeStatus>()
@@ -106,6 +110,9 @@ class InitManager {
         this.advanceLiveSamples()
         this.flushPendingStatuses()
       }, LIVE_UPDATE_INTERVAL_MS)
+      this.instaboxTimer = setInterval(() => {
+        void this.refreshInstabox()
+      }, INSTABOX_REFRESH_INTERVAL_MS)
     }
     catch (error) {
       this.appStore.connectionError = true
@@ -157,6 +164,23 @@ class InitManager {
     catch (error) {
       this.appStore.connectionError = true
       throw error
+    }
+  }
+
+  private async refreshInstabox(): Promise<void> {
+    try {
+      const responses = await fetchInstaboxInfo()
+      const updates: Record<string, ReturnType<typeof adaptServer>['client']['instabox']> = {}
+      for (const { apiIndex, nodes } of responses) {
+        for (const [serverId, info] of Object.entries(nodes)) {
+          updates[getDisplayUuid(apiIndex, serverId)] = info
+        }
+      }
+      if (Object.keys(updates).length)
+        this.nodesStore.updateInstaboxInfo(updates)
+    }
+    catch {
+      // 轮询失败忽略：下一轮或刷新页面时重试
     }
   }
 
@@ -467,6 +491,9 @@ class InitManager {
     if (this.liveUpdateTimer)
       clearInterval(this.liveUpdateTimer)
     this.liveUpdateTimer = null
+    if (this.instaboxTimer)
+      clearInterval(this.instaboxTimer)
+    this.instaboxTimer = null
     this.liveSampleQueues.clear()
     this.livePlaybackTimes.clear()
     this.pendingStatuses.clear()
