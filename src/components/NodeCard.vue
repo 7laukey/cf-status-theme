@@ -84,6 +84,15 @@ function formatClockTime(ms: number): string {
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
 }
 
+function formatClockWithDay(ms: number, now: number): string {
+  const date = new Date(ms)
+  const today = new Date(now)
+  const sameDay = date.getFullYear() === today.getFullYear()
+    && date.getMonth() === today.getMonth()
+    && date.getDate() === today.getDate()
+  return sameDay ? formatClockTime(ms) : `次日 ${formatClockTime(ms)}`
+}
+
 function formatRemaining(ms: number): string {
   const totalMinutes = Math.max(0, Math.round(ms / 60_000))
   const hours = Math.floor(totalMinutes / 60)
@@ -108,7 +117,7 @@ const instaboxRows = computed<InstaboxRow[]>(() => {
     if (Number.isFinite(cooldownUntil)) {
       rows.push({
         label: '预计恢复',
-        value: `${formatClockTime(cooldownUntil)}–${formatClockTime(cooldownUntil + wakeDelay)}`,
+        value: `${formatClockWithDay(cooldownUntil, now)}–${formatClockTime(cooldownUntil + wakeDelay)}`,
         tip: `冷却剩 ${formatRemaining(cooldownUntil - now)}，结束后保活将在 ${info.wakeDelayMinutes ?? 5} 分钟内唤醒`,
       })
     }
@@ -125,7 +134,7 @@ const instaboxRows = computed<InstaboxRow[]>(() => {
     const maxMinutes = info.cooldownMaxMinutes ?? 20
     rows.push({
       label: '预计恢复',
-      value: `${formatClockTime(nextRest + minMinutes * 60_000)}–${formatClockTime(nextRest + maxMinutes * 60_000 + wakeDelay)}`,
+      value: `${formatClockWithDay(nextRest + minMinutes * 60_000, now)}–${formatClockTime(nextRest + maxMinutes * 60_000 + wakeDelay)}`,
       tip: `第 ${info.cooldownStep ?? 1} 档冷却 ${minMinutes}–${maxMinutes} 分钟 + 唤醒 ≤ ${info.wakeDelayMinutes ?? 5} 分钟`,
     })
     return rows
